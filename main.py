@@ -12,7 +12,10 @@ Gates enforced before anything is written (the bounty gate is 1-160
 characters of UTF-8 text, not only whitespace, in a single line):
   - non-empty
   - not only whitespace
+  - no leading or trailing whitespace (the written line must be exactly
+    the judged line, with no padding a reader could mistake for content)
   - single line (no "\\n" or "\\r" anywhere)
+  - no control characters (C0 controls or DEL) anywhere in the line
   - length <= 160 characters
   - UTF-8 encodable
 
@@ -38,8 +41,16 @@ def validate(line):
         raise ValueError("line is empty")
     if not line.strip():
         raise ValueError("line is only whitespace")
+    if line != line.strip():
+        raise ValueError("line has leading or trailing whitespace")
     if "\n" in line or "\r" in line:
         raise ValueError("line contains a newline; entry must be a single line")
+    bad = [ch for ch in line if ord(ch) < 32 or ord(ch) == 127]
+    if bad:
+        raise ValueError(
+            "line contains control character(s): "
+            + ", ".join(f"U+{ord(ch):04X}" for ch in bad)
+        )
     if len(line) > MAX_CHARS:
         raise ValueError(f"line is {len(line)} chars; gate is <= {MAX_CHARS}")
     try:
