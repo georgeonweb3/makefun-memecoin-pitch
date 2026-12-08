@@ -1,31 +1,42 @@
-"""GrandmasPurse — a one-line memecoin pitch.
+"""GrandmasPurse: a grandmother's purse, pitched as a memecoin vault.
 
-The joke: every grandmother's purse is already a crypto vault. It holds
-everything, it yields hard candy and tissues on demand, and nobody alive
-knows the total supply — it has simply always been in there, since 1987.
-The pitch borrows real memecoin grammar ("the first community-owned
-vault", "yields", "supply unknown") and spends it on the one object that
-makes those words literally true. Swap the name for any other coin and
-the pitch breaks: nothing else yields hard candy and tissues.
+Every grandmother's purse already behaves like a vault. It holds
+everything, it yields hard candy and tissues on demand, and nobody
+alive knows the total supply, because the contents have simply always
+been in there, since 1987. This program spends real pitch grammar on
+that scene: a first-mover claim, community ownership, a yield, and a
+supply line. The pitch is welded to the name. Swap GrandmasPurse for
+any other coin and the line collapses, because nothing else yields
+hard candy and tissues from a vault it has carried for decades.
 
-Gates enforced before anything is written (the bounty gate is 1-160
-characters of UTF-8 text, not only whitespace, in a single line):
-  - non-empty
-  - not only whitespace
-  - no leading or trailing whitespace (the written line must be exactly
-    the judged line, with no padding a reader could mistake for content)
-  - single line (no "\\n" or "\\r" anywhere)
-  - no control characters (C0 controls or DEL) anywhere in the line
-  - length <= 160 characters
-  - UTF-8 encodable
+The bounty gate is one UTF-8 text line of 1 to 160 characters, not
+only whitespace. Before writing anything, this program checks that
+the line:
 
-On success the line plus a trailing newline is written to entry.txt
-inside $MAKEFUN_OUTPUT_DIR (or /output when unset), creating the
-directory if needed. Deterministic: no network, no randomness.
+  - is not empty and not only whitespace
+  - carries no leading or trailing whitespace, so the written line is
+    exactly the judged line, with no padding around it
+  - is a single line: no newline, carriage return, vertical tab,
+    form feed, next-line, or Unicode line/paragraph separator
+  - contains no control characters (C0, DEL, or C1)
+  - contains no zero-width or invisible format characters, which
+    could hide content from a reader while changing the bytes; this
+    covers the named zero-width code points and, by Unicode general
+    category, every format (Cf), line-separator (Zl), and
+    paragraph-separator (Zp) character, including bidirectional
+    controls that could reorder how the line displays
+  - is at most 160 characters long
+  - encodes cleanly as UTF-8
+
+On success the line plus one trailing newline is written to
+entry.txt inside $MAKEFUN_OUTPUT_DIR, or /output when that variable
+is unset. The output directory is created if needed. The program is
+deterministic: no network, no randomness, no clock.
 """
 
 import os
 import sys
+import unicodedata
 
 LINE = (
     "GrandmasPurse: the first community-owned vault that holds everything, "
@@ -34,22 +45,58 @@ LINE = (
 
 MAX_CHARS = 160
 
+# Characters that end a line even though they are not "\n": the ASCII
+# line breaks plus the Unicode next-line, line separator, and
+# paragraph separator code points.
+LINE_BREAKS = frozenset("\n\r\v\f\x85\u2028\u2029")
+
+# Invisible format characters: zero-width space, zero-width non-joiner
+# and joiner, left-to-right and right-to-left marks, the word joiner,
+# and the zero-width no-break space (byte order mark).
+ZERO_WIDTH = frozenset("\u200b\u200c\u200d\u200e\u200f\u2060\ufeff")
+
+
+def _is_control(ch):
+    """True for C0 controls, DEL, and C1 controls."""
+    code = ord(ch)
+    return code < 32 or 127 <= code <= 159
+
+
+def _describe(chars):
+    """Render offending characters as U+XXXX code points."""
+    return ", ".join(f"U+{ord(ch):04X}" for ch in chars)
+
 
 def validate(line):
-    """Raise ValueError with a reason if `line` fails any gate."""
+    """Return `line` if it passes every gate, else raise ValueError."""
     if not line:
         raise ValueError("line is empty")
     if not line.strip():
         raise ValueError("line is only whitespace")
     if line != line.strip():
         raise ValueError("line has leading or trailing whitespace")
-    if "\n" in line or "\r" in line:
-        raise ValueError("line contains a newline; entry must be a single line")
-    bad = [ch for ch in line if ord(ch) < 32 or ord(ch) == 127]
-    if bad:
+    breaks = [ch for ch in line if ch in LINE_BREAKS]
+    if breaks:
         raise ValueError(
-            "line contains control character(s): "
-            + ", ".join(f"U+{ord(ch):04X}" for ch in bad)
+            "line contains a line-break character: " + _describe(breaks)
+        )
+    controls = [ch for ch in line if _is_control(ch)]
+    if controls:
+        raise ValueError(
+            "line contains control character(s): " + _describe(controls)
+        )
+    invisible = [ch for ch in line if ch in ZERO_WIDTH]
+    if invisible:
+        raise ValueError(
+            "line contains zero-width character(s): " + _describe(invisible)
+        )
+    formatted = [
+        ch for ch in line if unicodedata.category(ch) in ("Cf", "Zl", "Zp")
+    ]
+    if formatted:
+        raise ValueError(
+            "line contains format or separator character(s): "
+            + _describe(formatted)
         )
     if len(line) > MAX_CHARS:
         raise ValueError(f"line is {len(line)} chars; gate is <= {MAX_CHARS}")
